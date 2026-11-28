@@ -1,0 +1,117 @@
+diff --git a/thunar/thunar-window.c b/thunar/thunar-window.c
+index 3d558e3ce..92de8f890 100644
+--- a/thunar/thunar-window.c
++++ b/thunar/thunar-window.c
+@@ -5516,6 +5516,81 @@ thunar_window_get_current_directory (ThunarWindow *window)
+  * @window            : a #ThunarWindow instance.
+  * @current_directory : the new directory or %NULL.
+  **/
++
++static void
++thunar_play_navigation_sound (void)
++{
++  GtkSettings *settings = gtk_settings_get_default ();
++  gchar *theme_name = NULL;
++  gboolean enabled = TRUE;
++  gchar *sound_path = NULL;
++
++  g_object_get (settings,
++                "gtk-sound-theme-name", &theme_name,
++                "gtk-enable-event-sounds", &enabled,
++                NULL);
++
++  if (!enabled || theme_name == NULL || *theme_name == '\0')
++    {
++      g_free (theme_name);
++      return;
++    }
++
++  /* Check the user's sound themes first. */
++  gchar *user_path = g_build_filename (
++    g_get_user_data_dir (),
++    "sounds",
++    theme_name,
++    "og",
++    "Windows Navigation Start.wav",
++    NULL
++  );
++
++  if (g_file_test (user_path, G_FILE_TEST_IS_REGULAR))
++    sound_path = g_strdup (user_path);
++
++  g_free (user_path);
++
++  /* Then check system-wide sound themes. */
++  const gchar * const *data_dirs = g_get_system_data_dirs ();
++
++  for (guint i = 0; sound_path == NULL && data_dirs[i] != NULL; i++)
++    {
++      gchar *path = g_build_filename (
++        data_dirs[i],
++        "sounds",
++        theme_name,
++        "og",
++        "Windows Navigation Start.wav",
++        NULL
++      );
++
++      if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
++        sound_path = path;
++      else
++        g_free (path);
++    }
++
++  if (sound_path != NULL)
++    {
++      gchar *argv[] = {
++        (gchar *) "pw-play",
++        (gchar *) "--volume=20.0",
++        sound_path,
++        NULL
++      };
++
++      g_spawn_async (NULL, argv, NULL,
++                     G_SPAWN_SEARCH_PATH |
++                     G_SPAWN_STDOUT_TO_DEV_NULL |
++                     G_SPAWN_STDERR_TO_DEV_NULL,
++                     NULL, NULL, NULL, NULL);
++    }
++
++  g_free (sound_path);
++  g_free (theme_name);
++}
++
+ void
+ thunar_window_set_current_directory (ThunarWindow *window,
+                                      ThunarFile   *current_directory)
+@@ -5525,6 +5600,7 @@ thunar_window_set_current_directory (ThunarWindow *window,
+   GType    type;
+   gchar   *type_name;
+   gint     num_pages;
++  gboolean play_navigation_sound;
+ 
+   _thunar_return_if_fail (THUNAR_IS_WINDOW (window));
+   _thunar_return_if_fail (current_directory == NULL || THUNAR_IS_FILE (current_directory));
+@@ -5533,6 +5609,12 @@ thunar_window_set_current_directory (ThunarWindow *window,
+   if (G_UNLIKELY (window->current_directory == current_directory))
+     return;
+ 
++  play_navigation_sound =
++    window->current_directory != NULL
++    && current_directory != NULL
++    && !g_file_equal (thunar_file_get_file (window->current_directory),
++                      thunar_file_get_file (current_directory));
++
+   /* disconnect from the previously active directory */
+   if (G_LIKELY (window->current_directory != NULL))
+     {
+@@ -5549,6 +5631,9 @@ thunar_window_set_current_directory (ThunarWindow *window,
+   g_object_ref (G_OBJECT (current_directory));
+   window->current_directory = current_directory;
+ 
++  if (play_navigation_sound)
++    thunar_play_navigation_sound();
++
+   num_pages = gtk_notebook_get_n_pages (GTK_NOTEBOOK (window->notebook_selected));
+ 
+   /* if the window is new, get the default-view type and set it as the last-view type (if it is a valid type)
